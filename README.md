@@ -34,3 +34,12 @@ Install on your device with your usual tool (Xcode Devices window, Apple Configu
 ## 4. Link the phone
 
 Open the app, enter the Hub token, tap Enable notifications.
+
+## Voice lines (open / close)
+
+The app says a greeting when opened and a goodbye when it goes to the background (default: "What's up, choomba?" / "Bye bye, choomba.").
+- Set `ELEVEN_KEY` and `ELEVEN_VOICE` on the server and it voices the lines with that ElevenLabs voice (generated once, then cached).
+- Change the wording with `GREETING_LINE` and `FAREWELL_LINE`.
+- Or use your own recordings: put `greeting.mp3` and `farewell.mp3` in `DATA_DIR/voice/custom/`.
+- Without any of these, the phone's built-in voice reads the lines.
+- Turn it off with the "Voice greetings" checkbox in the app.

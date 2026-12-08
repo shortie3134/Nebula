@@ -24,6 +24,7 @@
   <input id="token" type="password" placeholder="Hub token">
   <button id="enable">Enable notifications</button>
   <button id="test">Send test ping</button>
+  <label style="display:block;margin-top:10px;font-size:13px"><input type="checkbox" id="vg" style="width:auto;margin-right:6px">Voice greetings</label>
   <div id="st"></div>
 </main>
 <script>
@@ -70,6 +71,35 @@ if (Cap && Cap.isNativePlatform && Cap.isNativePlatform()) {
     await PN.register();
   };
 }
+
+// Voice lines: greeting when the app opens, farewell when it goes to the background
+const vg = $('vg');
+vg.checked = localStorage.getItem('vg') !== '0';
+vg.onchange = () => localStorage.setItem('vg', vg.checked ? '1' : '0');
+const clips = {};
+const FALLBACK = { greeting: "What's up, choomba?", farewell: 'Bye bye, choomba.' };
+async function loadClip(name) {
+  try {
+    const r = await fetch('/voice/' + name + '.mp3', { headers: { Authorization: 'Bearer ' + $('token').value } });
+    if (r.ok) clips[name] = URL.createObjectURL(await r.blob());
+  } catch (e) {}
+}
+function line(name) {
+  if (!vg.checked) return;
+  if (clips[name]) {
+    new Audio(clips[name]).play().catch(() => {
+      if (name === 'greeting') document.addEventListener('pointerdown', () => line('greeting'), { once: true });
+    });
+  } else if ('speechSynthesis' in window) {
+    speechSynthesis.speak(new SpeechSynthesisUtterance(FALLBACK[name]));
+  }
+}
+$('token').addEventListener('change', () => { loadClip('greeting'); loadClip('farewell'); });
+(async () => {
+  if ($('token').value) await Promise.all([loadClip('greeting'), loadClip('farewell')]);
+  line('greeting');
+  document.addEventListener('visibilitychange', () => line(document.visibilityState === 'hidden' ? 'farewell' : 'greeting'));
+})();
 </script>
 </body>
 </html>

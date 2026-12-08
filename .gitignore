@@ -4,3 +4,4 @@ capacitor.config.json
 build/
 subs.json
 native.json
+voice/

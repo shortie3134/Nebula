@@ -110,6 +110,35 @@ async function pushAll(title, body) {
   return sent;
 }
 
+async function elevenBuffer(text) {
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_VOICE}?output_format=mp3_44100_128`, {
+    method: 'POST',
+    headers: { 'xi-api-key': ELEVEN_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+  });
+  if (!r.ok) throw new Error('ElevenLabs ' + r.status);
+  return Buffer.from(await r.arrayBuffer());
+}
+
+// Open/close voice lines. Change the wording with GREETING_LINE / FAREWELL_LINE.
+// To use your own recordings instead, put greeting.mp3 / farewell.mp3 in DATA_DIR/voice/custom/.
+const LINES = {
+  greeting: process.env.GREETING_LINE || "What's up, choomba?",
+  farewell: process.env.FAREWELL_LINE || 'Bye bye, choomba.',
+};
+async function voiceClip(name) {
+  const custom = path.join(DATA_DIR, 'voice', 'custom', name + '.mp3');
+  if (fs.existsSync(custom)) return fs.readFileSync(custom);
+  if (!ELEVEN_KEY || !ELEVEN_VOICE) return null;
+  const h = crypto.createHash('sha1').update(ELEVEN_VOICE + LINES[name]).digest('hex').slice(0, 10);
+  const file = path.join(DATA_DIR, 'voice', `${name}-${h}.mp3`);
+  if (fs.existsSync(file)) return fs.readFileSync(file);
+  const buf = await elevenBuffer(LINES[name]);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, buf);
+  return buf;
+}
+
 async function elevenAudio(text) {
   const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_VOICE}?output_format=mp3_44100_128`, {
     method: 'POST',
@@ -137,6 +166,12 @@ http.createServer(async (req, res) => {
     if (m) {
       const buf = audio.get(m[1]);
       return buf ? res.writeHead(200, { 'Content-Type': 'audio/mpeg' }).end(buf) : res.writeHead(404).end();
+    }
+    const v = req.method === 'GET' && req.url.match(/^\/voice\/(greeting|farewell)\.mp3$/);
+    if (v) {
+      if (!authed(req)) return res.writeHead(401).end('unauthorized');
+      const clip = await voiceClip(v[1]);
+      return clip ? res.writeHead(200, { 'Content-Type': 'audio/mpeg' }).end(clip) : res.writeHead(404).end('no voice configured');
     }
     if (req.method !== 'POST') return res.writeHead(404).end();
     if (!authed(req)) return res.writeHead(401).end('unauthorized');
