@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#12001f">
+<title>Capri</title>
+<style>
+  body{margin:0;min-height:100vh;background:#0b0014;color:#eee;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center}
+  main{width:min(360px,92vw);padding:20px;border:1px solid #f0f;border-radius:12px;box-shadow:0 0 20px #f0f5}
+  h1{margin:0 0 4px;color:#0ff;font-family:monospace}
+  p{font-size:13px;color:#bbb}
+  input,button{width:100%;padding:10px;margin-top:8px;border-radius:6px;border:1px solid #606;background:#1a0029;color:#eee;font-size:14px}
+  button{background:#f0f;color:#000;font-weight:700;border:0}
+  #st{min-height:18px;margin-top:10px;font-size:12px;color:#fa0}
+</style>
+</head>
+<body>
+<main>
+  <h1>CAPRI</h1>
+  <p>Link this device so your assistant can ping you. On iPhone, first use Share, then Add to Home Screen, and open Capri from there.</p>
+  <input id="token" type="password" placeholder="Hub token">
+  <button id="enable">Enable notifications</button>
+  <button id="test">Send test ping</button>
+  <div id="st"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const st = (t) => { $('st').textContent = t; };
+$('token').value = localStorage.getItem('token') || '';
+function b64(s) {
+  const r = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...r].map((c) => c.charCodeAt(0)));
+}
+const api = (p, body) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + $('token').value }, body: JSON.stringify(body) });
+$('enable').onclick = async () => {
+  try {
+    localStorage.setItem('token', $('token').value);
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return st('Push is not supported here. On iPhone, add to Home Screen first.');
+    if ((await Notification.requestPermission()) !== 'granted') return st('Notifications were blocked.');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const key = (await (await fetch('/vapid')).text()).trim();
+    if (!key) return st('Server has no VAPID keys set.');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+    const r = await api('/subscribe', sub.toJSON());
+    st(r.ok ? 'Linked. Capri can reach you.' : 'Server refused: ' + r.status);
+  } catch (e) { st(e.message); }
+};
+$('test').onclick = async () => {
+  const r = await api('/push', { message: 'Test ping from Capri.' });
+  st(r.ok ? 'Sent.' : 'Failed: ' + (await r.text()));
+};
+
+// Native iOS app (Capacitor): register for Apple push instead of web push
+const Cap = window.Capacitor;
+if (Cap && Cap.isNativePlatform && Cap.isNativePlatform()) {
+  const PN = Cap.Plugins.PushNotifications;
+  PN.addListener('registration', async (t) => {
+    const r = await api('/register-apns', { token: t.value });
+    st(r.ok ? 'Linked. Capri can reach you.' : 'Server refused: ' + r.status);
+  });
+  PN.addListener('registrationError', (e) => st('Registration failed: ' + (e.error || '')));
+  $('enable').onclick = async () => {
+    localStorage.setItem('token', $('token').value);
+    const p = await PN.requestPermissions();
+    if (p.receive !== 'granted') return st('Notifications were blocked.');
+    await PN.register();
+  };
+}
+</script>
+</body>
+</html>
